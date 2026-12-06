@@ -125,9 +125,66 @@ def resolver_secret_key(ambiente=None):
     return chave or CHAVE_SECRET_DEV_TESTE
 
 
+def validar_origens_cors(ambiente=None):
+    """Origens exatas do frontend. Lista vazia = a API não emite CORS.
+
+    Não aceita '*'. Em produção só https://. SameSite=None só é usado
+    quando esta lista está preenchida em produção (cookie Secure já é obrigatório).
+    """
+    ambiente = ambiente or resolver_ambiente()
+    bruto = (os.environ.get("EDUCAMAIS_CORS_ORIGINS") or "").strip()
+    if not bruto:
+        return frozenset()
+    from urllib.parse import urlsplit
+    origens = []
+    for parte in bruto.split(","):
+        item = parte.strip()
+        if not item:
+            continue
+        if item == "*":
+            raise ConfiguracaoInsegura(
+                "EDUCAMAIS_CORS_ORIGINS não aceita '*'. "
+                "Informe a origem exata do frontend."
+            )
+        partes = urlsplit(item)
+        if (
+            partes.scheme not in ("http", "https")
+            or not partes.hostname
+            or partes.path not in ("", "/")
+            or partes.query
+            or partes.fragment
+            or partes.username
+            or partes.password
+        ):
+            raise ConfiguracaoInsegura(
+                "EDUCAMAIS_CORS_ORIGINS contém uma origem inválida. "
+                "Use https://host sem caminho, consulta ou curinga."
+            )
+        if ambiente == "production" and partes.scheme != "https":
+            raise ConfiguracaoInsegura(
+                "Em produção, EDUCAMAIS_CORS_ORIGINS só aceita origens https://."
+            )
+        host = partes.hostname
+        if ":" in host:
+            host = "[%s]" % host
+        porta = ""
+        if partes.port and not (
+            (partes.scheme == "https" and partes.port == 443)
+            or (partes.scheme == "http" and partes.port == 80)
+        ):
+            porta = ":%s" % partes.port
+        origens.append("%s://%s%s" % (partes.scheme, host, porta))
+    return frozenset(origens)
+
+
 def aplicar_configuracao_runtime(app):
     ambiente = resolver_ambiente()
+    origens_cors = validar_origens_cors(ambiente)
+    samesite = SESSION_COOKIE_SAMESITE_VALOR
+    if ambiente == "production" and origens_cors:
+        samesite = "None"
     app.config["EDUCAMAIS_ENV"] = ambiente
+    app.config["EDUCAMAIS_CORS_ORIGINS"] = origens_cors
     app.config["SECRET_KEY"] = resolver_secret_key(ambiente)
     app.config["EDUCAMAIS_DEMO"] = demo_habilitado(ambiente)
     # Produção relê a URI do ambiente (PostgreSQL obrigatório).
@@ -152,11 +209,11 @@ def aplicar_configuracao_runtime(app):
 
     app.config["SESSION_COOKIE_NAME"] = SESSION_COOKIE_NAME_VALOR
     app.config["SESSION_COOKIE_HTTPONLY"] = True
-    app.config["SESSION_COOKIE_SAMESITE"] = SESSION_COOKIE_SAMESITE_VALOR
+    app.config["SESSION_COOKIE_SAMESITE"] = samesite
     app.config["PERMANENT_SESSION_LIFETIME"] = DURACAO_SESSAO
     app.config["SESSION_REFRESH_EACH_REQUEST"] = True
     app.config["REMEMBER_COOKIE_HTTPONLY"] = True
-    app.config["REMEMBER_COOKIE_SAMESITE"] = SESSION_COOKIE_SAMESITE_VALOR
+    app.config["REMEMBER_COOKIE_SAMESITE"] = samesite
     app.config["REMEMBER_COOKIE_NAME"] = "educamais_remember"
 
     if ambiente == "production":
@@ -210,7 +267,7 @@ def _recusar_producao_insegura(app):
         raise ConfiguracaoInsegura(
             "EDUCAMAIS_DATABASE_URI não está definida. "
             "Em produção o fallback silencioso para SQLite não é permitido. "
-            "Defina EDUCAMAIS_DATABASE_URI (ou o alias EDUCAMAIS_DATABASE_URL)."
+            "Defina EDUCAMAIS_DATABASE_URI, EDUCAMAIS_DATABASE_URL ou DATABASE_URL."
         )
     uri = app.config.get("SQLALCHEMY_DATABASE_URI") or resolver_uri_banco()
     if uri_e_sqlite(uri) or not uri_e_postgres(uri):
@@ -236,13 +293,22 @@ def uri_e_postgres(uri):
     return bruto.startswith("postgres://") or bruto.startswith("postgresql")
 
 
+def ler_uri_banco_ambiente():
+    """URI explícita do ambiente, ou None.
+
+    Precedência: EDUCAMAIS_DATABASE_URI, EDUCAMAIS_DATABASE_URL, DATABASE_URL.
+    DATABASE_URL é o nome que o Render injeta ao vincular o PostgreSQL.
+    """
+    for nome in ("EDUCAMAIS_DATABASE_URI", "EDUCAMAIS_DATABASE_URL", "DATABASE_URL"):
+        bruto = (os.environ.get(nome) or "").strip()
+        if bruto:
+            return bruto
+    return None
+
+
 def uri_banco_definida_no_ambiente():
-    """True se EDUCAMAIS_DATABASE_URI ou o alias EDUCAMAIS_DATABASE_URL estiver definida."""
-    if (os.environ.get("EDUCAMAIS_DATABASE_URI") or "").strip():
-        return True
-    if (os.environ.get("EDUCAMAIS_DATABASE_URL") or "").strip():
-        return True
-    return False
+    """True se alguma URI de banco estiver definida no ambiente."""
+    return ler_uri_banco_ambiente() is not None
 
 
 def resolver_uri_teste_postgresql():
@@ -314,14 +380,13 @@ def resolver_uri_banco(bruto=None, raiz=None):
     """URI do banco.
 
     Precedência: argumento, EDUCAMAIS_DATABASE_URI, EDUCAMAIS_DATABASE_URL,
-    fallback SQLite em instance/educamais.db (somente development/testing no startup).
+    DATABASE_URL (Render), fallback SQLite em instance/educamais.db
+    (somente development/testing no startup).
 
     postgres:// e postgresql:// são normalizados para postgresql+psycopg://.
     """
     if bruto is None:
-        bruto = (os.environ.get("EDUCAMAIS_DATABASE_URI") or "").strip() or None
-        if bruto is None:
-            bruto = (os.environ.get("EDUCAMAIS_DATABASE_URL") or "").strip() or None
+        bruto = ler_uri_banco_ambiente()
     if not bruto:
         return resolver_sqlite_uri(None, raiz)
     if uri_e_sqlite(bruto):
@@ -351,7 +416,7 @@ class Config:
     BASE_DIR = os.path.abspath(os.path.dirname(__file__))
     ROOT_DIR = _raiz_projeto()
 
-    # EDUCAMAIS_DATABASE_URI (ou alias EDUCAMAIS_DATABASE_URL).
+    # EDUCAMAIS_DATABASE_URI, alias EDUCAMAIS_DATABASE_URL ou DATABASE_URL (Render).
     # Fallback SQLite em instance/educamais.db só no import e em development/testing.
     # Produção recusa fallback silencioso em aplicar_configuracao_runtime.
     SQLALCHEMY_DATABASE_URI = resolver_uri_banco(raiz=ROOT_DIR)

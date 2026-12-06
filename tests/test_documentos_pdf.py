@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from datetime import date
+from functools import wraps
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +15,22 @@ ARTEFATOS = Path(__file__).resolve().parent / "_pdf_artefatos"
 def _json(resp):
     body = resp.get_json() or {}
     return body.get("data"), body.get("error")
+
+
+class _DataComQuartoBimestreFuturo(date):
+    """15/09/2026: o 4º bimestre de 2026 (início em 01/10) ainda não começou."""
+
+    @classmethod
+    def today(cls):
+        return date(2026, 9, 15)
+
+
+def _quarto_bimestre_ainda_futuro(metodo):
+    @wraps(metodo)
+    def invocar(self, *args, **kwargs):
+        with patch("src.historico_escolar.date", _DataComQuartoBimestreFuturo):
+            return metodo(self, *args, **kwargs)
+    return invocar
 
 
 class DocumentosPdfTest(unittest.TestCase):
@@ -410,6 +427,7 @@ class DocumentosPdfTest(unittest.TestCase):
         self.assertIn("Ciências", nomes)
         self.assertNotIn("Biologia", nomes)
 
+    @_quarto_bimestre_ainda_futuro
     def test_09_transferencia_nao_inventa_periodo_futuro_nem_zero(self):
         rede = self._rede(nome_turma="6º A", ano_letivo=2026)
         self._definir_periodos_2026()
@@ -1280,6 +1298,7 @@ class DocumentosPdfTest(unittest.TestCase):
             self.assertNotIn("\"faltas\"", bruto)
             self.assertNotIn("\"nota\"", bruto)
 
+    @_quarto_bimestre_ainda_futuro
     def test_34_dado_oficial_precede_complemento_e_periodo_futuro_fica_em_branco(self):
         from src.models import RegistroFalta, RegistroNota
 

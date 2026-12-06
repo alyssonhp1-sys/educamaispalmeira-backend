@@ -31,6 +31,9 @@ class ValidacaoScriptDemoTest(unittest.TestCase):
         import subprocess
         import sys
         root = Path(__file__).resolve().parent.parent
+        ambiente = os.environ.copy()
+        ambiente["PYTHONIOENCODING"] = "utf-8"
+        ambiente["PYTHONUTF8"] = "1"
         r = subprocess.run(
             [
                 sys.executable,
@@ -42,6 +45,9 @@ class ValidacaoScriptDemoTest(unittest.TestCase):
             cwd=str(root),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="strict",
+            env=ambiente,
         )
         self.assertEqual(r.returncode, 2, r.stderr or r.stdout)
         self.assertIn("padrão", (r.stderr or "").lower())
@@ -50,9 +56,9 @@ class ValidacaoScriptDemoTest(unittest.TestCase):
         from src.config import Config, resolver_sqlite_uri
         uri = resolver_sqlite_uri("sqlite:///instance/educamais_demo.db", Config.ROOT_DIR)
         normalizado = uri.replace("\\", "/")
-        self.assertTrue(normalizado.endswith("/instance/educamais_demo.db"), uri)
-        self.assertTrue(normalizado.startswith("sqlite:///"), uri)
-        self.assertIn("EDUCA_MAIS_PALMEIRA", normalizado.upper())
+        raiz = os.path.abspath(Config.ROOT_DIR).replace("\\", "/")
+        esperado = "sqlite:///" + raiz + "/instance/educamais_demo.db"
+        self.assertEqual(normalizado, esperado)
 
     def test_script_sem_env_permite_arquivo_demo(self):
         from scripts.gerar_dados_demo import validar_destino

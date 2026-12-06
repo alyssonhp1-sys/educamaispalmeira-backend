@@ -20,5 +20,6 @@ build/
 *.log
 uploads/
 backups/
+var/backups/
 
 tests/_pdf_artefatos/

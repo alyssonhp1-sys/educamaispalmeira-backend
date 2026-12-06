@@ -22,6 +22,7 @@ login_manager.login_message = "Faça login para acessar."
 login_manager.login_message_category = "info"
 
 from src.csrf import ClienteTesteCsrf, validar_csrf_se_preciso
+from src.cors import aplicar_cors, responder_preflight_cors
 from src.health import resposta_health
 from src.logs import configurar_logging, log_startup
 from src.proxy import aplicar_proxy_fix
@@ -101,12 +102,20 @@ def create_app(preparar_schema=None):
         garantir_request_id()
 
     @app.before_request
+    def _cors_preflight():
+        return responder_preflight_cors()
+
+    @app.before_request
     def _proteger_csrf():
         return validar_csrf_se_preciso()
 
     @app.after_request
     def _headers_seguranca(response):
         return aplicar_headers_seguranca(response)
+
+    @app.after_request
+    def _cors(response):
+        return aplicar_cors(response)
 
     @app.before_request
     def _recusar_uploads_publicos():

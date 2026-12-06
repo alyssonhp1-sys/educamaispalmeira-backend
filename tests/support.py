@@ -13,6 +13,8 @@ def preparar_ambiente_teste(demo=True):
     os.environ.pop("EDUCAMAIS_DEBUG", None)
     os.environ.pop("EDUCAMAIS_PROXY_FIX", None)
     os.environ.pop("EDUCAMAIS_TRUSTED_PROXY_COUNT", None)
+    os.environ.pop("EDUCAMAIS_CORS_ORIGINS", None)
+    os.environ.pop("EDUCAMAIS_INICIALIZAR_BANCO_VAZIO", None)
     os.environ.pop("EDUCAMAIS_LOGIN_MAX_TENTATIVAS", None)
     os.environ.pop("EDUCAMAIS_LOGIN_BLOQUEIO_SEGUNDOS", None)
     if demo:

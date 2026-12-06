@@ -269,6 +269,58 @@ def register_cli(app):
             raise SystemExit(2)
         click.echo("Backfills conservadores concluídos (idempotentes).")
 
+    @educamais.command("inicializar-banco-vazio")
+    def inicializar_banco_vazio_cli():
+        """Cria o schema só em PostgreSQL sem tabelas. Não apaga dados existentes."""
+        from src.inicializacao_banco import inicializar_postgres_vazio
+        try:
+            resultado = inicializar_postgres_vazio()
+        except ConfiguracaoInsegura as exc:
+            click.echo(str(exc))
+            raise SystemExit(2)
+        click.echo(
+            "Banco %s. Revisão %s." % (resultado["acao"], resultado["revisao"])
+        )
+
+    @educamais.command("criar-administrador-inicial")
+    @click.option("--login", required=True, help="Identificador da conta. Não é a senha.")
+    @click.option("--nome", required=True, help="Nome fictício exibido no sistema.")
+    @click.option(
+        "--autorizar-adicional",
+        is_flag=True,
+        help="Só para outra conta municipal quando já existe uma ativa.",
+    )
+    @click.option(
+        "--motivo",
+        default="",
+        help="Obrigatório junto com --autorizar-adicional. Entra na auditoria.",
+    )
+    def criar_administrador_inicial_cli(login, nome, autorizar_adicional, motivo):
+        """Cria o primeiro dirigente. A senha é pedida sem eco e não entra no comando."""
+        import getpass
+
+        from src.administrador_inicial import confirmar_senha, criar_administrador_inicial
+
+        senha = None
+        try:
+            senha = confirmar_senha(getpass.getpass)
+            resultado = criar_administrador_inicial(
+                login,
+                nome,
+                senha,
+                autorizar_adicional=autorizar_adicional,
+                motivo=motivo,
+            )
+        except ConfiguracaoInsegura as exc:
+            click.echo(str(exc))
+            raise SystemExit(2)
+        finally:
+            senha = None
+        click.echo(
+            "Administrador inicial criado. Login %s. A senha não foi registrada."
+            % resultado["login"]
+        )
+
     @educamais.command("auditar-integridade")
     def auditar_integridade_cli():
         """Somente leitura: duplicidades técnicas por chave lógica. Não corrige."""

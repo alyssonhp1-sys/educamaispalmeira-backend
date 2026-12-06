@@ -1,0 +1,36 @@
+# Blueprint do backend. Não contém senha, token nem URI.
+# O plano gratuito não tem pre-deploy, shell nem job avulso.
+# O start aplica Alembic só quando o PostgreSQL não tem tabelas.
+# Banco com dados não é alterado. Não copia o SQLite local.
+# O primeiro dirigente não entra aqui. Se for preciso criá-lo no arranque,
+# defina EDUCAMAIS_PROVISIONAR_ADMIN_INICIAL e a senha só no painel,
+# e apague a senha depois do primeiro boot.
+services:
+  - type: web
+    name: educamaispalmeira-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python scripts/iniciar_web.py
+    healthCheckPath: /health
+    envVars:
+      - key: EDUCAMAIS_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: EDUCAMAIS_DEMO
+        value: "0"
+      - key: EDUCAMAIS_DEBUG
+        value: "0"
+      - key: EDUCAMAIS_INICIALIZAR_BANCO_VAZIO
+        value: "1"
+      - key: EDUCAMAIS_PROXY_FIX
+        value: "1"
+      - key: EDUCAMAIS_TRUSTED_PROXY_COUNT
+        value: "1"
+      - key: EDUCAMAIS_SECRET_KEY
+        generateValue: true
+      - key: EDUCAMAIS_DATABASE_URI
+        sync: false
+      - key: EDUCAMAIS_CORS_ORIGINS
+        sync: false

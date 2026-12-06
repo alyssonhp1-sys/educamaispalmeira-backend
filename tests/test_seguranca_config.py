@@ -227,6 +227,7 @@ class SegurancaConfiguracaoTest(unittest.TestCase):
         os.environ.pop("EDUCAMAIS_DEMO", None)
         os.environ.pop("EDUCAMAIS_DATABASE_URI", None)
         os.environ.pop("EDUCAMAIS_DATABASE_URL", None)
+        os.environ.pop("DATABASE_URL", None)
         with self.assertRaises(ConfiguracaoInsegura) as ctx:
             self._app()
         self.assertIn("EDUCAMAIS_DATABASE_URI", str(ctx.exception))
@@ -240,6 +241,22 @@ class SegurancaConfiguracaoTest(unittest.TestCase):
         self.assertIn("check_same_thread", sqlite_opts.get("connect_args", {}))
         self.assertEqual(pg_opts, {})
         self.assertNotIn("timeout", pg_opts.get("connect_args", {}))
+
+    def test_18_database_url_quando_aliases_ausentes(self):
+        os.environ.pop("EDUCAMAIS_DATABASE_URI", None)
+        os.environ.pop("EDUCAMAIS_DATABASE_URL", None)
+        os.environ["DATABASE_URL"] = "postgres://user:pass@localhost:5432/educamais"
+        from src.config import resolver_uri_banco
+        uri = resolver_uri_banco(None)
+        self.assertEqual(uri, "postgresql+psycopg://user:pass@localhost:5432/educamais")
+
+    def test_19_uri_tem_precedencia_sobre_database_url(self):
+        os.environ["EDUCAMAIS_DATABASE_URI"] = "postgresql://user:pass@localhost/principal"
+        os.environ["DATABASE_URL"] = "postgres://user:pass@localhost:5432/outro"
+        from src.config import resolver_uri_banco
+        uri = resolver_uri_banco(None)
+        self.assertIn("/principal", uri)
+        self.assertNotIn("/outro", uri)
 
 
 if __name__ == "__main__":
